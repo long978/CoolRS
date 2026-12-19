@@ -1,0 +1,9 @@
+/target/
+/dist/
+**/*.rs.bk
+.idea/
+.vscode/
+*.pdb
+vendor/ffmpeg/ffmpeg.exe
+vendor/ffmpeg/*.7z
+vendor/ffmpeg/*.zip
