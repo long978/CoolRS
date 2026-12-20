@@ -9,10 +9,25 @@ Write-Host "==> cargo build --release"
 cargo build --release
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+$Meta = cargo metadata --no-deps --format-version 1 | ConvertFrom-Json
+if (-not $Meta) { throw "无法读取 cargo metadata。" }
+$ReleaseExe = Join-Path $Meta.target_directory "release\coolrs.exe"
+if (-not (Test-Path -LiteralPath $ReleaseExe)) {
+    throw "未找到发布程序: $ReleaseExe"
+}
+
 $Dist = Join-Path $Root "dist\coolrs"
+if (Test-Path -LiteralPath $Dist) {
+    Remove-Item -LiteralPath $Dist -Recurse -Force
+}
 New-Item -ItemType Directory -Force -Path $Dist | Out-Null
 
-Copy-Item -Force (Join-Path $Root "target\release\coolrs.exe") (Join-Path $Dist "coolrs.exe")
+Copy-Item -Force $ReleaseExe (Join-Path $Dist "coolrs.exe")
+Copy-Item -Force (Join-Path $Root "LICENSE") (Join-Path $Dist "LICENSE")
+Copy-Item -Force (Join-Path $Root "installer\FFMPEG-NOTICE.txt") (Join-Path $Dist "FFMPEG-NOTICE.txt")
+Copy-Item -Force (Join-Path $Root "installer\GPL-3.0.txt") (Join-Path $Dist "GPL-3.0.txt")
+Copy-Item -Force (Join-Path $Root "installer\FFMPEG-BUILD.txt") (Join-Path $Dist "FFMPEG-BUILD.txt")
+Copy-Item -Force (Join-Path $Root "installer\coolrs.ico") (Join-Path $Dist "coolrs.ico")
 
 $VendorFf = Join-Path $Root "vendor\ffmpeg\ffmpeg.exe"
 $WingetFf = @(

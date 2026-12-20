@@ -1,0 +1,57 @@
+FFmpeg notice
+=============
+
+This CoolRS installer includes a standalone ffmpeg.exe so video import and
+editing work without a separate download. CoolRS starts that program as a
+separate process. It does not link to FFmpeg libraries.
+
+Bundled build
+-------------
+- Package: Gyan FFmpeg 9.0.2 essentials for Windows
+- Version string: 9.0.2-essentials_build-www.gyan.dev
+- SHA-256 of ffmpeg.exe:
+  3256173F3F8BFFD7DF12227C68ADF68025EDB1832273A9530688A7BB1ED8EDEC
+- License: GNU General Public License version 3 or later
+- Full license text: GPL-3.0.txt
+- Build configuration: FFMPEG-BUILD.txt
+
+CoolRS itself is licensed under the MIT License. See LICENSE.
+The FFmpeg license is separate from the CoolRS MIT license.
+
+Corresponding source
+--------------------
+FFmpeg source for this build:
+https://github.com/FFmpeg/FFmpeg/commit/946fcce07b
+https://github.com/FFmpeg/FFmpeg/tree/n9.0.2
+https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz
+
+The Windows build, including the statically linked libraries, comes from:
+https://www.gyan.dev/ffmpeg/builds/
+https://github.com/GyanD/codexffmpeg/releases/tag/9.0.2
+
+The same CoolRS GitHub Release that provides this installer also provides:
+- GPL-3.0.txt
+- FFMPEG-NOTICE.txt
+- FFMPEG-BUILD.txt
+- the FFmpeg 9.0.2 source archive
+
+If those source links are unavailable, write to the CoolRS repository
+maintainer and request the corresponding source for this exact ffmpeg.exe.
+
+https://github.com/long978/CoolRS
+
+---
+
+本安装包附带独立的 ffmpeg.exe，用于导入和编辑视频，无需再单独下载。
+CoolRS 以单独进程调用该程序，不链接 FFmpeg 库。
+
+随包构建是 Gyan FFmpeg 9.0.2 essentials，按 GNU GPL 第 3 版或更新版本使用。
+完整许可文本见 GPL-3.0.txt，构建参数见 FFMPEG-BUILD.txt。
+CoolRS 自身仍按 MIT 许可发布，见 LICENSE。
+
+对应源码：
+- FFmpeg：https://github.com/FFmpeg/FFmpeg/tree/n9.0.2
+- 该 Windows 构建：https://github.com/GyanD/codexffmpeg/releases/tag/9.0.2
+
+同一份 CoolRS GitHub Release 也会提供 GPL 文本、本说明、构建信息和
+FFmpeg 9.0.2 源码包。

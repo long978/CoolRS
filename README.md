@@ -41,7 +41,8 @@ cargo run --release -- --ui
 - **导入/编辑**时需要 FFmpeg（裁剪、时间轴、转码）。
 - **确认后**烘焙为 `.dcvid`（320×240 RGB565，帧率跟原片、上限 60fps）；之后播放与预览**不再依赖 FFmpeg**。
 - 开发：把 `ffmpeg.exe` 放到 `vendor/ffmpeg/` 或 PATH。这些二进制不进入 Git 仓库，说明见 `vendor/ffmpeg/README.md`。
-- 发布可用 `.\scripts\pack-windows.ps1` 把转码用 FFmpeg 放进包（仅导入需要）。
+- 发布可用 `.\scripts\pack-windows.ps1` 把转码用 FFmpeg 放进 `dist\coolrs\`（仅导入需要）。
+- 安装包用 `.\scripts\build-installer.ps1` 生成 `dist\CoolRS-Setup-<版本>.exe`。需要 [Inno Setup 6](https://jrsoftware.org/isinfo.php)。安装为当前用户，默认目录 `%LOCALAPPDATA%\Programs\CoolRS`，无需管理员。
 
 ### Windows USB 注意
 
@@ -58,3 +59,5 @@ https://github.com/long978/CoolRS
 ## 许可证
 
 本项目以 [MIT](LICENSE) 发布。FFmpeg 若随发行包提供，按其自身许可使用，与本仓库 MIT 分开。
+
+Windows 安装包发布在 [GitHub Releases](https://github.com/long978/CoolRS/releases)。随包 `ffmpeg.exe` 是 Gyan 的 GPLv3 构建；安装目录和 Release 中同时提供 `GPL-3.0.txt`、`FFMPEG-NOTICE.txt`、`FFMPEG-BUILD.txt`，以及对应的 FFmpeg 源码获取方式。
