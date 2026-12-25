@@ -122,24 +122,28 @@ impl eframe::App for CoolRsApp {
                 let snap = self.monitor.snapshot();
                 match self.page {
                     Page::Dashboard => {
-                        ui::show_dashboard(ui, snap, self.settings.temp_unit);
+                        if ui::show_dashboard(ui, snap, self.settings.temp_unit) {
+                            self.page = Page::Settings;
+                        }
                     }
                     Page::System => {
                         ui::show_system_info(ui, snap);
                     }
                     Page::Device => {
-                        if ui::show_device_list(
+                        match ui::show_device_list(
                             ui,
                             &self.device,
                             snap,
                             self.settings.temp_unit,
                             &self.device_status,
                         ) {
-                            self.page = Page::DeviceDetail;
+                            ui::DeviceListAction::OpenDevice => self.page = Page::DeviceDetail,
+                            ui::DeviceListAction::OpenSettings => self.page = Page::Settings,
+                            ui::DeviceListAction::None => {}
                         }
                     }
                     Page::DeviceDetail => {
-                        if ui::show_device(
+                        match ui::show_device(
                             ui,
                             &mut self.device,
                             snap,
@@ -147,7 +151,9 @@ impl eframe::App for CoolRsApp {
                             &self.device_status,
                             &mut self.device_ui,
                         ) {
-                            self.page = Page::Device;
+                            ui::DeviceDetailAction::Back => self.page = Page::Device,
+                            ui::DeviceDetailAction::OpenSettings => self.page = Page::Settings,
+                            ui::DeviceDetailAction::Stay => {}
                         }
                     }
                     Page::Settings => {

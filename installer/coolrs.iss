@@ -57,6 +57,10 @@ Source: "..\dist\coolrs\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\coolrs\FFMPEG-NOTICE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\coolrs\GPL-3.0.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\coolrs\FFMPEG-BUILD.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\coolrs\PAWNIO-NOTICE.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\coolrs\LGPL-2.1.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\coolrs\GPL-2.0.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\coolrs\PawnIO_setup.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "coolrs.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]

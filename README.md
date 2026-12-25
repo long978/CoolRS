@@ -18,6 +18,7 @@ CoolRS 是非官方的轻量 DeepCool LM-Series 控制端，与 DeepCool 无关�
 ## 功能
 
 - 数字仪表盘 / 电脑配置 / 设备列表 / LM-Series 详情 / 设置
+- CPU 温度：设置页可开关本机特权服务，由该服务通过随包 PawnIO 读取处理器温度。主程序仍以普通权限运行
 - LM-Series：数字模式，以及多媒体模式（图片、GIF、视频）
 - USB：`3633:0026`，320×240 RGB565（见 `docs/SOURCES.md`）
 - 配置、媒体和运行状态写在 `%APPDATA%\coolrs\`
@@ -43,6 +44,7 @@ cargo run --release -- --ui
 - 开发：把 `ffmpeg.exe` 放到 `vendor/ffmpeg/` 或 PATH。这些二进制不进入 Git 仓库，说明见 `vendor/ffmpeg/README.md`。
 - 发布可用 `.\scripts\pack-windows.ps1` 把转码用 FFmpeg 放进 `dist\coolrs\`（仅导入需要）。
 - 安装包用 `.\scripts\build-installer.ps1` 生成 `dist\CoolRS-Setup-<版本>.exe`。需要 [Inno Setup 6](https://jrsoftware.org/isinfo.php)。安装为当前用户，默认目录 `%LOCALAPPDATA%\Programs\CoolRS`，无需管理员。
+- 安装包会带上官方 PawnIO 2.2.0 安装程序，大约 3.3 MB。安装 CoolRS 时只复制这个文件，不安装驱动。读取 CPU 温度时，在设置页打开特权服务并确认管理员权限即可，不必再下载。关闭开关只停止服务，不删除服务。特权服务没开且读不到温度时，界面会提示去设置开启。主程序本身不要求管理员。
 
 ### Windows USB 注意
 

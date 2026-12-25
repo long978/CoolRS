@@ -1,6 +1,34 @@
 use crate::theme::{self, ACCENT, ACCENT_DIM, BORDER, TEXT, TEXT_DIM, TEXT_MUTED};
 use egui::{Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
 
+/// 读不到 CPU 温度且特权服务未开启时，给出可点进设置的提示。返回 true 表示用户要去设置。
+pub fn cpu_temp_service_hint(ui: &mut Ui, cpu_temp_c: Option<f32>) -> bool {
+    if !crate::sensor_service::needs_enable_hint(cpu_temp_c) {
+        return false;
+    }
+    let mut open_settings = false;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.label(
+            RichText::new("读不到 CPU 温度。特权服务未开启，")
+                .color(TEXT_DIM)
+                .size(12.0),
+        );
+        let link = ui.add(
+            egui::Label::new(RichText::new("去设置开启").color(ACCENT).size(12.0))
+                .sense(Sense::click()),
+        );
+        if link.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if link.clicked() {
+            open_settings = true;
+        }
+    });
+    ui.add_space(8.0);
+    open_settings
+}
+
 pub fn page_title(ui: &mut Ui, title: &str) {
     ui.label(
         RichText::new(title)

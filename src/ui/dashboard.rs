@@ -2,7 +2,8 @@ use crate::monitor::SystemSnapshot;
 use crate::settings::{format_mhz, format_vram, format_watts, TempUnit};
 use crate::theme;
 use crate::ui::widgets::{
-    card_header, circular_gauge, metric_line, metric_lines_end, striped_bar, METRIC_ROW_H,
+    card_header, circular_gauge, cpu_temp_service_hint, metric_line, metric_lines_end, striped_bar,
+    METRIC_ROW_H,
 };
 use egui::{RichText, Ui, Vec2};
 
@@ -10,11 +11,16 @@ const GAP: f32 = 12.0;
 const TOP_CARD_H: f32 = 210.0;
 const BOTTOM_CARD_H: f32 = 168.0;
 
-pub fn show_dashboard(ui: &mut Ui, snap: &SystemSnapshot, temp_unit: TempUnit) {
+/// 返回 true 表示用户点了去设置开启特权服务。
+pub fn show_dashboard(ui: &mut Ui, snap: &SystemSnapshot, temp_unit: TempUnit) -> bool {
+    let mut open_settings = false;
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
+            if cpu_temp_service_hint(ui, snap.cpu_temp_c) {
+                open_settings = true;
+            }
 
             // —— 顶行：两卡等分，末卡吃满剩余宽度（右缘对齐） ——
             ui.horizontal(|ui| {
@@ -155,6 +161,7 @@ pub fn show_dashboard(ui: &mut Ui, snap: &SystemSnapshot, temp_unit: TempUnit) {
                 });
             });
         });
+    open_settings
 }
 
 /// 圆环靠左；右侧整列贴右缘，三行等高间距。

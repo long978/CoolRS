@@ -1,3 +1,4 @@
+use crate::sensor_service::{self, ServiceState};
 use crate::settings::{AppSettings, Language, TempUnit};
 use crate::theme::{self, TEXT, TEXT_DIM};
 use crate::ui::widgets::{page_title, radio_row, toggle};
@@ -18,6 +19,51 @@ pub fn show_settings(ui: &mut Ui, settings: &mut AppSettings) {
                 toggle(ui, &mut settings.autostart);
             });
         });
+
+        ui.add_space(16.0);
+        section(ui, "特权服务");
+        ui.label(
+            RichText::new("CPU 温度要读取处理器寄存器。PawnIO 只对管理员开放，所以由本机特权服务代读。")
+                .color(TEXT_DIM)
+                .size(12.0),
+        );
+        ui.add_space(8.0);
+        let service = sensor_service::status();
+        let pawn = sensor_service::pawnio_ready();
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("启用 CPU 温度特权服务").color(TEXT).size(13.0));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let mut on = service == ServiceState::Running;
+                if toggle(ui, &mut on) {
+                    if on {
+                        sensor_service::request_install();
+                    } else {
+                        sensor_service::request_stop();
+                    }
+                }
+            });
+        });
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(format!("服务状态：{}", service_label(service)))
+                .color(TEXT_DIM)
+                .size(12.0),
+        );
+        ui.label(
+            RichText::new(if pawn {
+                "PawnIO：已就绪"
+            } else {
+                "PawnIO：未安装或版本过低"
+            })
+            .color(TEXT_DIM)
+            .size(12.0),
+        );
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new("打开时会弹出管理员确认。PawnIO 已随安装包提供，启用时不用再下载。关闭只停止服务，不会删除服务，也不会卸掉系统里的 PawnIO。")
+                .color(TEXT_DIM)
+                .size(12.0),
+        );
 
         ui.add_space(16.0);
         section(ui, "温度显示");
@@ -75,4 +121,12 @@ pub fn show_settings(ui: &mut Ui, settings: &mut AppSettings) {
 fn section(ui: &mut Ui, title: &str) {
     ui.label(RichText::new(title).color(TEXT).size(14.0).strong());
     ui.add_space(8.0);
+}
+
+fn service_label(state: ServiceState) -> &'static str {
+    match state {
+        ServiceState::Missing => "未安装",
+        ServiceState::Stopped => "已安装，未运行",
+        ServiceState::Running => "运行中",
+    }
 }

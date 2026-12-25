@@ -1,0 +1,34 @@
+PawnIO CPU modules and installer
+================================
+
+CoolRS embeds two unmodified, signed PawnIO modules so it can read CPU
+temperature registers. Windows packages also include the official,
+unmodified PawnIO 2.2.0 installer. CoolRS does not install that driver
+during setup. The driver is installed only after the user enables the
+privileged sensor service in Settings and confirms the administrator prompt.
+CoolRS verifies the bundled installer hash and signature before running it.
+
+Modules
+-------
+- IntelMSR.bin
+- AMDFamily17.bin
+- Release: PawnIO.Modules 0.2.12
+- Source: https://github.com/namazso/PawnIO.Modules
+- Bundle: https://github.com/namazso/PawnIO.Modules/releases/download/0.2.12/release_0_2_12.zip
+- Bundle SHA-256: 09698897CE19B92F1043A2E322CFCF0B1FE823E0B576971B178A65244FB0AF9D
+- IntelMSR.bin SHA-256: 30A5A302283DE1E080DFEE99E686ECA91D7E53E911095CB91A320FB961F1CE12
+- AMDFamily17.bin SHA-256: DAE74615761B78BDF064DFB3E136252DDCC6FC727D88F14738D0E5800D427A91
+- License: GNU Lesser General Public License version 2.1 or later
+- Full license text: LGPL-2.1.txt
+
+Installer
+---------
+- File: PawnIO_setup.exe
+- Version: 2.2.0
+- Source: https://github.com/namazso/PawnIO.Setup/releases/download/2.2.0/PawnIO_setup.exe
+- SHA-256: 1F519A22E47187F70A1379A48CA604981C4FCF694F4E65B734AAA74A9FBA3032
+- Driver source: https://github.com/namazso/PawnIO
+- License: GNU General Public License version 2
+- Full license text: GPL-2.0.txt
+
+These files are redistributed without modification. CoolRS itself remains MIT.

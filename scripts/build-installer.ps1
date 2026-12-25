@@ -31,7 +31,7 @@ $Pack = Join-Path $Root "scripts\pack-windows.ps1"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $Dist = Join-Path $Root "dist\coolrs"
-foreach ($name in @("coolrs.exe", "ffmpeg.exe", "LICENSE", "FFMPEG-NOTICE.txt", "GPL-3.0.txt", "FFMPEG-BUILD.txt", "coolrs.ico")) {
+foreach ($name in @("coolrs.exe", "ffmpeg.exe", "PawnIO_setup.exe", "LICENSE", "FFMPEG-NOTICE.txt", "GPL-3.0.txt", "GPL-2.0.txt", "FFMPEG-BUILD.txt", "PAWNIO-NOTICE.txt", "LGPL-2.1.txt", "coolrs.ico")) {
     $path = Join-Path $Dist $name
     if (-not (Test-Path -LiteralPath $path)) {
         throw "发布目录缺少 $name。安装包需要主程序和随包 FFmpeg。"

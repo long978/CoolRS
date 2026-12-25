@@ -1,4 +1,4 @@
-﻿# 打包 Windows 发布目录：coolrs.exe + 随包 ffmpeg.exe
+﻿# 打包 Windows 发布目录：coolrs.exe + 随包 ffmpeg.exe + PawnIO_setup.exe
 # 用法：在仓库根目录执行  .\scripts\pack-windows.ps1
 
 $ErrorActionPreference = "Stop"
@@ -27,7 +27,30 @@ Copy-Item -Force (Join-Path $Root "LICENSE") (Join-Path $Dist "LICENSE")
 Copy-Item -Force (Join-Path $Root "installer\FFMPEG-NOTICE.txt") (Join-Path $Dist "FFMPEG-NOTICE.txt")
 Copy-Item -Force (Join-Path $Root "installer\GPL-3.0.txt") (Join-Path $Dist "GPL-3.0.txt")
 Copy-Item -Force (Join-Path $Root "installer\FFMPEG-BUILD.txt") (Join-Path $Dist "FFMPEG-BUILD.txt")
+Copy-Item -Force (Join-Path $Root "vendor\pawnio\NOTICE.txt") (Join-Path $Dist "PAWNIO-NOTICE.txt")
+Copy-Item -Force (Join-Path $Root "vendor\pawnio\LGPL-2.1.txt") (Join-Path $Dist "LGPL-2.1.txt")
+Copy-Item -Force (Join-Path $Root "vendor\pawnio\GPL-2.0.txt") (Join-Path $Dist "GPL-2.0.txt")
 Copy-Item -Force (Join-Path $Root "installer\coolrs.ico") (Join-Path $Dist "coolrs.ico")
+
+$PawnSetup = Join-Path $Root "vendor\pawnio\PawnIO_setup.exe"
+$PawnUrl = "https://github.com/namazso/PawnIO.Setup/releases/download/2.2.0/PawnIO_setup.exe"
+$PawnHash = "1F519A22E47187F70A1379A48CA604981C4FCF694F4E65B734AAA74A9FBA3032"
+if (-not (Test-Path -LiteralPath $PawnSetup)) {
+    Write-Host "==> downloading official PawnIO 2.2.0 installer"
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $PawnSetup) | Out-Null
+    curl.exe -L --fail --silent --show-error --output $PawnSetup $PawnUrl
+    if ($LASTEXITCODE -ne 0) { throw "下载 PawnIO_setup.exe 失败。" }
+}
+$ActualPawnHash = (Get-FileHash -LiteralPath $PawnSetup -Algorithm SHA256).Hash
+if ($ActualPawnHash -ne $PawnHash) {
+    throw "PawnIO_setup.exe 的 SHA-256 不匹配：$ActualPawnHash"
+}
+$PawnSig = Get-AuthenticodeSignature -LiteralPath $PawnSetup
+if ($PawnSig.Status -ne "Valid") {
+    throw "PawnIO_setup.exe 签名无效：$($PawnSig.Status)"
+}
+Copy-Item -Force $PawnSetup (Join-Path $Dist "PawnIO_setup.exe")
+Write-Host "==> bundled PawnIO_setup.exe"
 
 $VendorFf = Join-Path $Root "vendor\ffmpeg\ffmpeg.exe"
 $WingetFf = @(

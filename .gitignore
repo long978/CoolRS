@@ -7,3 +7,4 @@
 vendor/ffmpeg/ffmpeg.exe
 vendor/ffmpeg/*.7z
 vendor/ffmpeg/*.zip
+vendor/pawnio/PawnIO_setup.exe

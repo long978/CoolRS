@@ -9,7 +9,7 @@ use crate::monitor::SystemSnapshot;
 use crate::settings::{format_watts, TempUnit};
 use crate::theme::{self, ACCENT, BG_INPUT, TEXT, TEXT_DIM, TEXT_MUTED};
 use crate::ui::crop_modal::{jobs_from_paths, CropCommit, CropModal};
-use crate::ui::widgets::{dashed_add_tile, radio_row};
+use crate::ui::widgets::{cpu_temp_service_hint, dashed_add_tile, radio_row};
 use egui::{ColorImage, ComboBox, RichText, Sense, TextureHandle, Ui, Vec2};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -379,6 +379,13 @@ impl DeviceUiExtras {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeviceDetailAction {
+    Stay,
+    Back,
+    OpenSettings,
+}
+
 pub fn show_device(
     ui: &mut Ui,
     device: &mut LmDeviceState,
@@ -386,7 +393,7 @@ pub fn show_device(
     temp_unit: TempUnit,
     usb_status: &DeviceStatus,
     extras: &mut DeviceUiExtras,
-) -> bool {
+) -> DeviceDetailAction {
     let mut go_back = false;
     ui.horizontal(|ui| {
         let back = ui.add(
@@ -423,6 +430,7 @@ pub fn show_device(
     ui.add_space(4.0);
     ui.separator();
     ui.add_space(10.0);
+    let open_settings = cpu_temp_service_hint(ui, snap.cpu_temp_c);
 
     ui.horizontal(|ui| {
         ui.label(RichText::new("个性化设置").color(TEXT_DIM).size(13.0));
@@ -455,7 +463,13 @@ pub fn show_device(
     });
 
     poll_crop_modal(ui.ctx(), device, extras);
-    go_back
+    if open_settings {
+        DeviceDetailAction::OpenSettings
+    } else if go_back {
+        DeviceDetailAction::Back
+    } else {
+        DeviceDetailAction::Stay
+    }
 }
 
 fn poll_crop_modal(ctx: &egui::Context, device: &mut LmDeviceState, extras: &mut DeviceUiExtras) {

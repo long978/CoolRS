@@ -4,6 +4,7 @@ use crate::device::{DeviceStatus, DigitalSlot, LmDeviceState, LmMode};
 use crate::monitor::SystemSnapshot;
 use crate::settings::{format_watts, TempUnit};
 use crate::theme::{ACCENT, BG_CARD, BORDER, TEXT, TEXT_DIM, TEXT_MUTED};
+use crate::ui::widgets::cpu_temp_service_hint;
 use egui::{
     Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2,
 };
@@ -11,27 +12,44 @@ use egui::{
 const CARD_H: f32 = 156.0;
 const CARD_RADIUS: f32 = 6.0;
 
-/// 返回 `true` 表示用户点进了当前列出的设备。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeviceListAction {
+    None,
+    OpenDevice,
+    OpenSettings,
+}
+
 pub fn show_device_list(
     ui: &mut Ui,
     device: &LmDeviceState,
     snap: &SystemSnapshot,
     temp_unit: TempUnit,
     usb_status: &DeviceStatus,
-) -> bool {
+) -> DeviceListAction {
     ui.label(
         RichText::new("设备")
             .font(FontId::proportional(22.0))
             .color(TEXT)
             .strong(),
     );
-    ui.add_space(22.0);
+    ui.add_space(8.0);
+    let mut action = DeviceListAction::None;
+    if cpu_temp_service_hint(ui, snap.cpu_temp_c) {
+        action = DeviceListAction::OpenSettings;
+    } else {
+        ui.add_space(14.0);
+    }
 
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            lm_series_card(ui, device, snap, temp_unit, usb_status)
+            if lm_series_card(ui, device, snap, temp_unit, usb_status)
+                && action == DeviceListAction::None
+            {
+                action = DeviceListAction::OpenDevice;
+            }
+            action
         })
         .inner
 }

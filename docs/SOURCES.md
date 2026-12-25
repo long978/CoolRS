@@ -34,9 +34,9 @@ CoolRS 是非官方项目，与 DeepCool 无关联。文中的 DeepCool、DeepCr
 |---|---|---|
 | CPU 负载 / 频率 / 内存 / 磁盘 / 网络 | `sysinfo` | 保持 |
 | CPU 功耗 | Windows PDH `Energy Meter` 封装功耗 | 本机 `RAPL_Package0_PKG`，单位毫瓦 |
-| CPU 温度 | AMD `Platform.dll` 的 `GetRmCpuParameters`；APU 另试 ADL `TEMPERATURE_CPU` | 驱动 `AMDRyzenMasterDriver` 拒绝非管理员访问。读不到时显示 —，不再估算 |
+| CPU 温度 | 特权服务 `CoolRSSensor` 通过 PawnIO 读取：Intel 读封装温度 MSR，AMD Zen 读 SMN `0x59800` 的 Tdie | 不依赖 Ryzen Master。PawnIO 设备只对管理员开放。普通权限进程向本机命名管道查询温度。服务未安装、PawnIO 未就绪或读数无效时显示 —，不再估算。特权服务没开且读不到温度时，界面提示去设置开启 |
 | GPU 负载 / 频率 / 温度 / 功耗 / 显存 | AMD ADL、NVIDIA NVML、Intel IGCL | 按界面显示的显卡型号选后端。AMD 优先 PMLog，缺失时回退 Overdrive 5/6；温度用边缘温度，独显功耗用整卡功耗。NVIDIA 走 NVML。Intel 走 `ControlLib.dll` 的遥测、显存模块和能量计数；核显不把封装能量当成 GPU 功耗。厂商库缺项时，负载和已用显存回退 PDH，总显存回退注册表 |
-| CPU 温度备选 | HWiNFO、Core Temp 共享内存 | 仅当这些程序正在运行时读取 |
+| CPU 温度备选 | 本进程直接打开的 PawnIO、APU 的 ADL `TEMPERATURE_CPU`、HWiNFO、Core Temp、MSI Afterburner、名称含 CPU 的 ACPI 热区；最后才试 Ryzen Master | 这些来源只在对应程序或接口当前可用时读取。官方 PawnIO 2.2.0 安装包随 CoolRS 一起安装。用户在设置页打开特权服务并确认管理员权限后，才会校验并安装该驱动。关闭开关只停止 CoolRS 服务，不删除服务，也不卸载 PawnIO |
 
 ## 低占用策略
 

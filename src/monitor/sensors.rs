@@ -53,6 +53,7 @@ fn plausible_load(v: f32) -> bool {
 #[cfg(windows)]
 mod windows {
     use super::{plausible_load, plausible_power, plausible_temp, SensorSample};
+    use crate::monitor::cpu_temp::{thermal_zone_temp, CpuTemp};
     use crate::monitor::gpu_vendor::GpuVendor;
     use std::time::{Duration, Instant};
 
@@ -69,6 +70,7 @@ mod windows {
     pub struct Sensors {
         pdh: Option<Pdh>,
         gpu: GpuVendor,
+        cpu_temp: CpuTemp,
         ryzen: Ryzen,
     }
 
@@ -77,6 +79,7 @@ mod windows {
             Self {
                 pdh: Pdh::open(),
                 gpu: GpuVendor::open(),
+                cpu_temp: CpuTemp::new(),
                 ryzen: Ryzen::new(),
             }
         }
@@ -87,11 +90,14 @@ mod windows {
                 .gpu
                 .sample(gpu_name, pdh.gpu_load, pdh.gpu_vram_used_gb);
 
-            let cpu_temp_c = gpu
-                .cpu_temp_c
-                .or_else(|| self.ryzen.temperature())
+            let cpu_temp_c = self
+                .cpu_temp
+                .sample()
+                .or(gpu.cpu_temp_c)
                 .or_else(hwinfo_cpu_temp)
-                .or_else(coretemp_cpu_temp);
+                .or_else(coretemp_cpu_temp)
+                .or(pdh.cpu_temp_c)
+                .or_else(|| self.ryzen.temperature());
 
             let cpu_power_w = pdh.cpu_power_w.or(gpu.cpu_power_w);
 
@@ -111,6 +117,7 @@ mod windows {
     #[derive(Default)]
     struct PdhSample {
         cpu_power_w: Option<f32>,
+        cpu_temp_c: Option<f32>,
         gpu_load: Option<f32>,
         gpu_vram_used_gb: Option<f32>,
     }
@@ -120,6 +127,8 @@ mod windows {
         energy: Option<isize>,
         gpu_engine: Option<isize>,
         gpu_mem: Option<isize>,
+        thermal_precise: Option<isize>,
+        thermal: Option<isize>,
     }
 
     impl Pdh {
@@ -134,10 +143,20 @@ mod windows {
                 energy: add_counter(query, r"\Energy Meter(*)\Power"),
                 gpu_engine: add_counter(query, r"\GPU Engine(*)\Utilization Percentage"),
                 gpu_mem: add_counter(query, r"\GPU Adapter Memory(*)\Dedicated Usage"),
+                thermal_precise: add_counter(
+                    query,
+                    r"\Thermal Zone Information(*)\High Precision Temperature",
+                ),
+                thermal: add_counter(query, r"\Thermal Zone Information(*)\Temperature"),
             };
             // 利用率需要前后两次采样，先打一底。
             let _ = unsafe { PdhCollectQueryData(pdh.query) };
-            if pdh.energy.is_none() && pdh.gpu_engine.is_none() && pdh.gpu_mem.is_none() {
+            if pdh.energy.is_none()
+                && pdh.gpu_engine.is_none()
+                && pdh.gpu_mem.is_none()
+                && pdh.thermal_precise.is_none()
+                && pdh.thermal.is_none()
+            {
                 pdh.close();
                 return None;
             }
@@ -151,6 +170,10 @@ mod windows {
             let energy = self.energy.map(counter_array).unwrap_or_default();
             let engines = self.gpu_engine.map(counter_array).unwrap_or_default();
             let memory = self.gpu_mem.map(counter_array).unwrap_or_default();
+            let thermal_precise = self.thermal_precise.map(counter_array).unwrap_or_default();
+            let thermal = self.thermal.map(counter_array).unwrap_or_default();
+            let cpu_temp_c = thermal_zone_temp(&thermal_precise, true)
+                .or_else(|| thermal_zone_temp(&thermal, false));
 
             let mut pkg_mw = 0.0;
             let mut pkg_n = 0;
@@ -186,6 +209,7 @@ mod windows {
 
             PdhSample {
                 cpu_power_w,
+                cpu_temp_c,
                 gpu_load: gpu_load_from_engines(&engines, best_luid.as_deref()),
                 gpu_vram_used_gb,
             }
