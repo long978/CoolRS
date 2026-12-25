@@ -6,7 +6,7 @@ use crate::device::{
     TransitionInterval, VideoStream,
 };
 use crate::monitor::SystemSnapshot;
-use crate::settings::TempUnit;
+use crate::settings::{format_watts, TempUnit};
 use crate::theme::{self, ACCENT, BG_INPUT, TEXT, TEXT_DIM, TEXT_MUTED};
 use crate::ui::crop_modal::{jobs_from_paths, CropCommit, CropModal};
 use crate::ui::widgets::{dashed_add_tile, radio_row};
@@ -1200,12 +1200,16 @@ fn slot_combo(ui: &mut Ui, id: &str, label: &str, slot: &mut DigitalSlot) -> boo
 
 fn slot_value(slot: DigitalSlot, snap: &SystemSnapshot, temp_unit: TempUnit) -> String {
     match slot {
-        DigitalSlot::CpuTemp => temp_unit.format(snap.cpu_temp_c),
+        DigitalSlot::CpuTemp => temp_unit.format_opt(snap.cpu_temp_c),
         DigitalSlot::CpuFreq => format!("{} MHz", snap.cpu_freq_mhz),
-        DigitalSlot::CpuPower => format!("{:.0} W", snap.cpu_power_w),
-        DigitalSlot::GpuTemp => temp_unit.format(snap.gpu.temperature_c),
-        DigitalSlot::GpuPower => format!("{:.0} W", snap.gpu.power_w),
-        DigitalSlot::GpuLoad => format!("{:.0}%", snap.gpu.load),
+        DigitalSlot::CpuPower => format_watts(snap.cpu_power_w),
+        DigitalSlot::GpuTemp => temp_unit.format_opt(snap.gpu.temperature_c),
+        DigitalSlot::GpuPower => format_watts(snap.gpu.power_w),
+        DigitalSlot::GpuLoad => snap
+            .gpu
+            .load
+            .map(|value| format!("{value:.0}%"))
+            .unwrap_or_else(|| "—".into()),
         DigitalSlot::MemUsage => format!("{:.0}/{:.0} GB", snap.mem_used_gb, snap.mem_total_gb),
     }
 }

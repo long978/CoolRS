@@ -2,7 +2,7 @@
 
 use crate::device::{DeviceStatus, DigitalSlot, LmDeviceState, LmMode};
 use crate::monitor::SystemSnapshot;
-use crate::settings::TempUnit;
+use crate::settings::{format_watts, TempUnit};
 use crate::theme::{ACCENT, BG_CARD, BORDER, TEXT, TEXT_DIM, TEXT_MUTED};
 use egui::{
     Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2,
@@ -237,12 +237,23 @@ fn paint_lcd_readout(
 
 fn compact_slot(slot: DigitalSlot, snap: &SystemSnapshot, temp_unit: TempUnit) -> String {
     match slot {
-        DigitalSlot::CpuTemp => temp_unit.format(snap.cpu_temp_c).replace(' ', ""),
+        DigitalSlot::CpuTemp => temp_unit.format_opt(snap.cpu_temp_c).replace(' ', ""),
         DigitalSlot::CpuFreq => format!("{:.1}", snap.cpu_freq_mhz as f32 / 1000.0),
-        DigitalSlot::CpuPower => format!("{:.0}W", snap.cpu_power_w),
-        DigitalSlot::GpuTemp => temp_unit.format(snap.gpu.temperature_c).replace(' ', ""),
-        DigitalSlot::GpuPower => format!("{:.0}W", snap.gpu.power_w),
-        DigitalSlot::GpuLoad => format!("{:.0}%", snap.gpu.load),
+        DigitalSlot::CpuPower => snap
+            .cpu_power_w
+            .map(|value| format!("{value:.0}W"))
+            .unwrap_or_else(|| "—".into()),
+        DigitalSlot::GpuTemp => temp_unit.format_opt(snap.gpu.temperature_c).replace(' ', ""),
+        DigitalSlot::GpuPower => snap
+            .gpu
+            .power_w
+            .map(|value| format!("{value:.0}W"))
+            .unwrap_or_else(|| "—".into()),
+        DigitalSlot::GpuLoad => snap
+            .gpu
+            .load
+            .map(|value| format!("{value:.0}%"))
+            .unwrap_or_else(|| "—".into()),
         DigitalSlot::MemUsage => format!("{:.0}%", {
             if snap.mem_total_gb > 0.0 {
                 snap.mem_used_gb / snap.mem_total_gb * 100.0
@@ -255,9 +266,9 @@ fn compact_slot(slot: DigitalSlot, snap: &SystemSnapshot, temp_unit: TempUnit) -
 
 fn paint_metrics(ui: &Ui, origin: Pos2, snap: &SystemSnapshot, temp_unit: TempUnit) {
     let rows = [
-        (temp_unit.format(snap.cpu_temp_c), "CPU 温度"),
+        (temp_unit.format_opt(snap.cpu_temp_c), "CPU 温度"),
         (format!("{:.0} %", snap.cpu_load), "CPU 使用率"),
-        (format!("{:.0} W", snap.cpu_power_w), "CPU 功耗"),
+        (format_watts(snap.cpu_power_w), "CPU 功耗"),
     ];
     let mut y = origin.y;
     for (value, label) in rows {

@@ -130,6 +130,22 @@ pub fn render_digital(
     fb.draw_text(16, 214, "LM-SERIES", MUTED, 1);
 }
 
+fn lcd_temp(celsius: Option<f32>, temp_unit: TempUnit) -> String {
+    match celsius {
+        Some(value) => match temp_unit {
+            TempUnit::Celsius => format!("{value:.0}C"),
+            TempUnit::Fahrenheit => format!("{:.0}F", value * 1.8 + 32.0),
+        },
+        None => "--".into(),
+    }
+}
+
+fn lcd_watts(watts: Option<f32>) -> String {
+    watts
+        .map(|value| format!("{value:.0}W"))
+        .unwrap_or_else(|| "--".into())
+}
+
 fn slot_label_en(slot: DigitalSlot) -> &'static str {
     match slot {
         DigitalSlot::CpuTemp => "CPU TEMP",
@@ -144,18 +160,16 @@ fn slot_label_en(slot: DigitalSlot) -> &'static str {
 
 fn slot_text(slot: DigitalSlot, snap: &SystemSnapshot, temp_unit: TempUnit) -> String {
     match slot {
-        DigitalSlot::CpuTemp => match temp_unit {
-            TempUnit::Celsius => format!("{:.0}C", snap.cpu_temp_c),
-            TempUnit::Fahrenheit => format!("{:.0}F", snap.cpu_temp_c * 1.8 + 32.0),
-        },
+        DigitalSlot::CpuTemp => lcd_temp(snap.cpu_temp_c, temp_unit),
         DigitalSlot::CpuFreq => format!("{}M", snap.cpu_freq_mhz),
-        DigitalSlot::CpuPower => format!("{:.0}W", snap.cpu_power_w),
-        DigitalSlot::GpuTemp => match temp_unit {
-            TempUnit::Celsius => format!("{:.0}C", snap.gpu.temperature_c),
-            TempUnit::Fahrenheit => format!("{:.0}F", snap.gpu.temperature_c * 1.8 + 32.0),
-        },
-        DigitalSlot::GpuPower => format!("{:.0}W", snap.gpu.power_w),
-        DigitalSlot::GpuLoad => format!("{:.0}%", snap.gpu.load),
+        DigitalSlot::CpuPower => lcd_watts(snap.cpu_power_w),
+        DigitalSlot::GpuTemp => lcd_temp(snap.gpu.temperature_c, temp_unit),
+        DigitalSlot::GpuPower => lcd_watts(snap.gpu.power_w),
+        DigitalSlot::GpuLoad => snap
+            .gpu
+            .load
+            .map(|value| format!("{value:.0}%"))
+            .unwrap_or_else(|| "--".into()),
         DigitalSlot::MemUsage => format!("{:.0}G", snap.mem_used_gb),
     }
 }

@@ -1,5 +1,5 @@
 use crate::monitor::SystemSnapshot;
-use crate::settings::TempUnit;
+use crate::settings::{format_mhz, format_vram, format_watts, TempUnit};
 use crate::theme;
 use crate::ui::widgets::{
     card_header, circular_gauge, metric_line, metric_lines_end, striped_bar, METRIC_ROW_H,
@@ -26,11 +26,11 @@ pub fn show_dashboard(ui: &mut Ui, snap: &SystemSnapshot, temp_unit: TempUnit) {
                     card_header(ui, "CPU", &snap.cpu_brand);
                     gauge_row(
                         ui,
-                        snap.cpu_load,
+                        Some(snap.cpu_load),
                         &[
                             ("频率", format!("{} MHz", snap.cpu_freq_mhz)),
-                            ("温度", temp_unit.format(snap.cpu_temp_c)),
-                            ("功耗", format!("{:.0} W", snap.cpu_power_w)),
+                            ("温度", temp_unit.format_opt(snap.cpu_temp_c)),
+                            ("功耗", format_watts(snap.cpu_power_w)),
                         ],
                     );
                 });
@@ -44,14 +44,11 @@ pub fn show_dashboard(ui: &mut Ui, snap: &SystemSnapshot, temp_unit: TempUnit) {
                         ui,
                         snap.gpu.load,
                         &[
-                            ("频率", format!("{} MHz", snap.gpu.frequency_mhz)),
-                            ("温度", temp_unit.format(snap.gpu.temperature_c)),
+                            ("频率", format_mhz(snap.gpu.frequency_mhz)),
+                            ("温度", temp_unit.format_opt(snap.gpu.temperature_c)),
                             (
                                 "显存",
-                                format!(
-                                    "{:.0}/{:.0} GB",
-                                    snap.gpu.vram_used_gb, snap.gpu.vram_total_gb
-                                ),
+                                format_vram(snap.gpu.vram_used_gb, snap.gpu.vram_total_gb),
                             ),
                         ],
                     );
@@ -161,7 +158,7 @@ pub fn show_dashboard(ui: &mut Ui, snap: &SystemSnapshot, temp_unit: TempUnit) {
 }
 
 /// 圆环靠左；右侧整列贴右缘，三行等高间距。
-fn gauge_row(ui: &mut Ui, load: f32, rows: &[(&str, String)]) {
+fn gauge_row(ui: &mut Ui, load: Option<f32>, rows: &[(&str, String)]) {
     const GAUGE: f32 = 128.0;
     let row_w = ui.available_width();
     ui.allocate_ui_with_layout(

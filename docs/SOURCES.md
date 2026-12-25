@@ -30,10 +30,13 @@ CoolRS 是非官方项目，与 DeepCool 无关联。文中的 DeepCool、DeepCr
 
 ## 传感器数据
 
-| 数据 | 当前来源 | 后续 |
+| 数据 | 当前来源 | 说明 |
 |---|---|---|
 | CPU 负载 / 频率 / 内存 / 磁盘 / 网络 | `sysinfo` | 保持 |
-| CPU/GPU 温度与功耗 | 占位估算 | LibreHardwareMonitor 共享内存、ADL、NVAPI、Windows PDH |
+| CPU 功耗 | Windows PDH `Energy Meter` 封装功耗 | 本机 `RAPL_Package0_PKG`，单位毫瓦 |
+| CPU 温度 | AMD `Platform.dll` 的 `GetRmCpuParameters`；APU 另试 ADL `TEMPERATURE_CPU` | 驱动 `AMDRyzenMasterDriver` 拒绝非管理员访问。读不到时显示 —，不再估算 |
+| GPU 负载 / 频率 / 温度 / 功耗 / 显存 | AMD ADL、NVIDIA NVML、Intel IGCL | 按界面显示的显卡型号选后端。AMD 优先 PMLog，缺失时回退 Overdrive 5/6；温度用边缘温度，独显功耗用整卡功耗。NVIDIA 走 NVML。Intel 走 `ControlLib.dll` 的遥测、显存模块和能量计数；核显不把封装能量当成 GPU 功耗。厂商库缺项时，负载和已用显存回退 PDH，总显存回退注册表 |
+| CPU 温度备选 | HWiNFO、Core Temp 共享内存 | 仅当这些程序正在运行时读取 |
 
 ## 低占用策略
 

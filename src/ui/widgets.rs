@@ -44,7 +44,7 @@ pub fn metric_lines_end(ui: &mut Ui, rows: &[(&str, String)]) {
     ui.spacing_mut().item_spacing.y = old_y;
 }
 
-pub fn circular_gauge(ui: &mut Ui, load: f32, diameter: f32, caption: &str) {
+pub fn circular_gauge(ui: &mut Ui, load: Option<f32>, diameter: f32, caption: &str) {
     let (rect, _resp) = ui.allocate_exact_size(Vec2::splat(diameter), Sense::hover());
     let painter = ui.painter_at(rect);
     let center = rect.center();
@@ -54,7 +54,7 @@ pub fn circular_gauge(ui: &mut Ui, load: f32, diameter: f32, caption: &str) {
 
     painter.circle_stroke(center, radius, stroke_bg);
 
-    let pct = (load / 100.0).clamp(0.0, 1.0);
+    let pct = load.map(|value| (value / 100.0).clamp(0.0, 1.0)).unwrap_or(0.0);
     let start = -std::f32::consts::FRAC_PI_2;
     let end = start + std::f32::consts::TAU * pct;
     paint_arc(&painter, center, radius, start, end, stroke_fg);
@@ -62,7 +62,8 @@ pub fn circular_gauge(ui: &mut Ui, load: f32, diameter: f32, caption: &str) {
     painter.text(
         center - Vec2::new(0.0, 8.0),
         egui::Align2::CENTER_CENTER,
-        format!("{:.0}%", load),
+        load.map(|value| format!("{value:.0}%"))
+            .unwrap_or_else(|| "—".into()),
         FontId::proportional(22.0),
         TEXT,
     );

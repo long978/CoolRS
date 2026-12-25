@@ -15,6 +15,31 @@ impl TempUnit {
             Self::Fahrenheit => format!("{:.0} °F", celsius * 1.8 + 32.0),
         }
     }
+
+    pub fn format_opt(self, celsius: Option<f32>) -> String {
+        celsius
+            .map(|value| self.format(value))
+            .unwrap_or_else(|| "—".into())
+    }
+}
+
+pub fn format_watts(watts: Option<f32>) -> String {
+    watts
+        .map(|value| format!("{value:.0} W"))
+        .unwrap_or_else(|| "—".into())
+}
+
+pub fn format_mhz(mhz: Option<u32>) -> String {
+    mhz.map(|value| format!("{value} MHz"))
+        .unwrap_or_else(|| "—".into())
+}
+
+pub fn format_vram(used_gb: Option<f32>, total_gb: Option<f32>) -> String {
+    match (used_gb, total_gb) {
+        (Some(used), Some(total)) if total > 0.0 => format!("{used:.0}/{total:.0} GB"),
+        (Some(used), _) => format!("{used:.0} GB"),
+        _ => "—".into(),
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

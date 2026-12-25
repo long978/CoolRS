@@ -23,7 +23,8 @@ ffmpeg-sidecar = { version = "2.7", default-features = false }
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
 wmi = "0.14"
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+libloading = "0.8"
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Memory", "Win32_System_Performance", "Win32_UI_WindowsAndMessaging"] }
 
 [build-dependencies]
 embed-resource = "3"
