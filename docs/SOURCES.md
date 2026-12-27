@@ -40,7 +40,7 @@ CoolRS 是非官方项目，与 DeepCool 无关联。文中的 DeepCool、DeepCr
 
 ## 低占用策略
 
-1. **双进程**：托盘 daemon 常驻；`--ui` 按需拉起，关窗即退。
+1. **双进程**：托盘 daemon 常驻；`--ui` 按需拉起，关窗即退。手动启动时托盘会提示已在后台运行，开机自启不提示。
 2. **USB 线程**：数字模式约 1 Hz 推帧；多媒体模式跟随 GIF / `.dcvid` 帧间隔。系统采样 1 Hz。
 3. **Release 优化**：`opt-level = "z"`、LTO、strip、abort。
 4. **字体**：仅 UI 进程加载较小的 `simhei.ttf`。

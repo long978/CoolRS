@@ -80,6 +80,12 @@ impl AppTray {
     pub fn hide(&self) {
         let _ = self._tray.set_visible(false);
     }
+
+    /// 手动启动时提示程序已在托盘运行。开机自启不要调用。
+    pub fn notify_started(&self) {
+        #[cfg(windows)]
+        show_started_balloon();
+    }
 }
 
 /// Windows：排空本线程消息队列，否则 tray-icon 右键菜单不会出现。
@@ -103,4 +109,144 @@ fn make_tray_icon() -> Option<Icon> {
     // Windows 托盘常用 32；略大一点在高 DPI 下更清晰
     let (rgba, w, h) = crate::icon::rgba_square(64)?;
     Icon::from_rgba(rgba, w, h).ok()
+}
+
+/// 让托盘气球在通知中心里显示为 CoolRS。
+pub fn set_notification_id() {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+        let id = wide("CoolRS");
+        unsafe {
+            let _ = SetCurrentProcessExplicitAppUserModelID(id.as_ptr());
+        }
+    }
+}
+
+#[cfg(windows)]
+fn show_started_balloon() {
+    use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, TRUE};
+    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+    use windows_sys::Win32::UI::Shell::{
+        Shell_NotifyIconW, NIF_INFO, NIIF_LARGE_ICON, NIIF_NOSOUND, NIIF_USER, NIM_MODIFY,
+        NOTIFYICONDATAW,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetClassNameW, GetWindowThreadProcessId,
+    };
+
+    struct FindTray {
+        pid: u32,
+        hwnd: HWND,
+    }
+
+    unsafe extern "system" fn find_tray(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let state = &mut *(lparam as *mut FindTray);
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid != state.pid {
+            return TRUE;
+        }
+        let mut class = [0u16; 64];
+        let len = GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32);
+        if len > 0 && String::from_utf16_lossy(&class[..len as usize]) == "tray_icon_app" {
+            state.hwnd = hwnd;
+            return 0;
+        }
+        TRUE
+    }
+
+    let mut found = FindTray {
+        pid: unsafe { GetCurrentProcessId() },
+        hwnd: std::ptr::null_mut(),
+    };
+    unsafe {
+        EnumWindows(Some(find_tray), &mut found as *mut FindTray as LPARAM);
+    }
+    if found.hwnd.is_null() {
+        return;
+    }
+
+    let balloon_icon = load_balloon_icon();
+    let mut nid = NOTIFYICONDATAW {
+        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: found.hwnd,
+        uFlags: NIF_INFO,
+        dwInfoFlags: if balloon_icon.is_null() {
+            NIIF_NOSOUND
+        } else {
+            NIIF_USER | NIIF_LARGE_ICON | NIIF_NOSOUND
+        },
+        hBalloonIcon: balloon_icon,
+        ..unsafe { std::mem::zeroed() }
+    };
+    copy_wide(&mut nid.szInfoTitle, "CoolRS");
+    copy_wide(
+        &mut nid.szInfo,
+        "已在系统托盘运行。双击图标，或右键选择「显示界面」。",
+    );
+    // tray-icon 不暴露图标 ID，按本窗口逐个尝试。
+    for id in 1..16 {
+        nid.uID = id;
+        if unsafe { Shell_NotifyIconW(NIM_MODIFY, &nid) } != 0 {
+            break;
+        }
+    }
+}
+
+#[cfg(windows)]
+fn load_balloon_icon() -> windows_sys::Win32::UI::WindowsAndMessaging::HICON {
+    use windows_sys::Win32::UI::Shell::ExtractIconW;
+
+    if let Ok(exe) = std::env::current_exe() {
+        let path = wide(&exe.to_string_lossy());
+        let icon = unsafe { ExtractIconW(std::ptr::null_mut(), path.as_ptr(), 0) };
+        // 返回 1 表示文件里没有图标。
+        if !icon.is_null() && icon as usize > 1 {
+            return icon;
+        }
+    }
+    icon_from_rgba().unwrap_or(std::ptr::null_mut())
+}
+
+#[cfg(windows)]
+fn icon_from_rgba() -> Option<windows_sys::Win32::UI::WindowsAndMessaging::HICON> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::CreateIcon;
+
+    let (rgba, width, height) = crate::icon::rgba_square(32)?;
+    let pixel_count = (width * height) as usize;
+    if rgba.len() < pixel_count * 4 {
+        return None;
+    }
+    let mut bgra = Vec::with_capacity(pixel_count * 4);
+    let mut and_mask = Vec::with_capacity(pixel_count);
+    for pixel in rgba.chunks_exact(4) {
+        bgra.extend_from_slice(&[pixel[2], pixel[1], pixel[0], pixel[3]]);
+        and_mask.push(pixel[3].wrapping_sub(u8::MAX));
+    }
+    let icon = unsafe {
+        CreateIcon(
+            std::ptr::null_mut(),
+            width as i32,
+            height as i32,
+            1,
+            32,
+            and_mask.as_ptr(),
+            bgra.as_ptr(),
+        )
+    };
+    (!icon.is_null()).then_some(icon)
+}
+
+#[cfg(windows)]
+fn copy_wide(dst: &mut [u16], text: &str) {
+    let wide: Vec<u16> = text.encode_utf16().collect();
+    let n = wide.len().min(dst.len().saturating_sub(1));
+    dst[..n].copy_from_slice(&wide[..n]);
+    dst[n] = 0;
+}
+
+#[cfg(windows)]
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
 }

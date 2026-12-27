@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 const SINGLETON_ADDR: &str = "127.0.0.1:39271";
 
 pub fn run() -> ! {
+    tray::set_notification_id();
+
     let _listener = match TcpListener::bind(SINGLETON_ADDR) {
         Ok(l) => l,
         Err(_) => {
@@ -50,10 +52,16 @@ pub fn run() -> ! {
     // 开机/默认启动只留托盘；双击托盘或再次运行 exe 再拉 UI
     let mut ui_child: Option<Child> = None;
     let mut last_tick = Instant::now();
+    let mut announced = started_from_autostart();
 
     loop {
         // 必须泵消息，右键菜单才出得来
         tray::pump_native_messages();
+
+        if !announced {
+            tray.notify_started();
+            announced = true;
+        }
 
         if last_tick.elapsed() >= Duration::from_millis(250) {
             last_tick = Instant::now();
@@ -89,6 +97,10 @@ pub fn run() -> ! {
 
         thread::sleep(Duration::from_millis(16));
     }
+}
+
+fn started_from_autostart() -> bool {
+    std::env::args().any(|arg| arg == "--autostart")
 }
 
 fn spawn_ui() -> std::io::Result<Child> {

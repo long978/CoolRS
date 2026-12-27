@@ -120,11 +120,31 @@ impl AppSettings {
             let _ = key.delete_value("Deepcoor");
             if self.autostart {
                 if let Ok(exe) = std::env::current_exe() {
-                    let _ = key.set_value("CoolRS", &exe.to_string_lossy().as_ref());
+                    let _ = key.set_value("CoolRS", &autostart_command(&exe));
                 }
             } else {
                 let _ = key.delete_value("CoolRS");
             }
         }
+    }
+}
+
+/// 开机自启带上标记，托盘启动提示就能区分手动打开。
+pub fn autostart_command(exe: &std::path::Path) -> String {
+    format!("\"{}\" --autostart", exe.display())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::autostart_command;
+    use std::path::Path;
+
+    #[test]
+    fn autostart_command_marks_boot_launch() {
+        let command = autostart_command(Path::new(r"C:\Program Files\CoolRS\coolrs.exe"));
+        assert_eq!(
+            command,
+            "\"C:\\Program Files\\CoolRS\\coolrs.exe\" --autostart"
+        );
     }
 }
