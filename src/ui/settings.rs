@@ -60,7 +60,7 @@ pub fn show_settings(ui: &mut Ui, settings: &mut AppSettings) {
         );
         ui.add_space(6.0);
         ui.label(
-            RichText::new("打开时会弹出管理员确认。PawnIO 已随安装包提供，启用时不用再下载。关闭只停止服务，不会删除服务，也不会卸掉系统里的 PawnIO。")
+            RichText::new("打开时会弹出管理员确认。PawnIO 已随安装包提供，启用时不用再下载。关闭只停止服务，不会删除服务，也不会卸掉系统里的 PawnIO。退出 CoolRS 时特权服务也会一起停，下次启动再拉起。")
                 .color(TEXT_DIM)
                 .size(12.0),
         );

@@ -24,6 +24,8 @@ pub fn run() -> ! {
         }
     };
 
+    crate::sensor_service::follow_app_start();
+
     let settings = AppSettings::load();
     let mut monitor = Monitor::new();
     let shared_snap = Arc::new(RwLock::new(monitor.snapshot().clone()));
@@ -40,6 +42,7 @@ pub fn run() -> ! {
         Some(t) => t,
         None => {
             eprintln!("创建系统托盘失败");
+            crate::sensor_service::follow_app_stop();
             std::process::exit(1);
         }
     };
@@ -80,6 +83,7 @@ pub fn run() -> ! {
             worker.request_stop();
             // 短等清理；不要无限 join
             worker.shutdown();
+            crate::sensor_service::follow_app_stop();
             std::process::exit(0);
         }
 

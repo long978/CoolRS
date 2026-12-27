@@ -24,7 +24,7 @@ mod windows {
     };
     use windows_sys::Win32::Storage::FileSystem::{
         CreateFileW, FlushFileBuffers, ReadFile, WriteFile, FILE_ATTRIBUTE_NORMAL, OPEN_EXISTING,
-        PIPE_ACCESS_DUPLEX,
+        PIPE_ACCESS_DUPLEX, READ_CONTROL, WRITE_DAC,
     };
     use windows_sys::Win32::System::Pipes::{
         ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeServerProcessId,
@@ -32,13 +32,13 @@ mod windows {
     };
     use windows_sys::Win32::System::Services::{
         ChangeServiceConfigW, CloseServiceHandle, ControlService, CreateServiceW,
-        OpenSCManagerW, OpenServiceW, QueryServiceStatus, QueryServiceStatusEx,
-        RegisterServiceCtrlHandlerW, SetServiceStatus, StartServiceCtrlDispatcherW, StartServiceW,
-        SC_HANDLE, SC_MANAGER_CONNECT, SC_MANAGER_CREATE_SERVICE, SC_STATUS_PROCESS_INFO,
-        SERVICE_ACCEPT_STOP, SERVICE_ALL_ACCESS, SERVICE_AUTO_START, SERVICE_CHANGE_CONFIG,
-        SERVICE_CONTROL_STOP, SERVICE_DEMAND_START, SERVICE_ERROR_NORMAL, SERVICE_NO_CHANGE,
-        SERVICE_QUERY_STATUS,
-        SERVICE_RUNNING, SERVICE_START, SERVICE_START_PENDING, SERVICE_STATUS,
+        OpenSCManagerW, OpenServiceW, QueryServiceConfigW, QueryServiceStatus, QueryServiceStatusEx,
+        RegisterServiceCtrlHandlerW, SetServiceObjectSecurity, SetServiceStatus,
+        StartServiceCtrlDispatcherW, StartServiceW, QUERY_SERVICE_CONFIGW, SC_HANDLE,
+        SC_MANAGER_CONNECT, SC_MANAGER_CREATE_SERVICE, SC_STATUS_PROCESS_INFO, SERVICE_ACCEPT_STOP,
+        SERVICE_ALL_ACCESS, SERVICE_AUTO_START, SERVICE_CHANGE_CONFIG, SERVICE_CONTROL_STOP,
+        SERVICE_DEMAND_START, SERVICE_ERROR_NORMAL, SERVICE_NO_CHANGE, SERVICE_QUERY_CONFIG,
+        SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START, SERVICE_START_PENDING, SERVICE_STATUS,
         SERVICE_STATUS_HANDLE, SERVICE_STATUS_PROCESS, SERVICE_STOP, SERVICE_STOPPED,
         SERVICE_STOP_PENDING, SERVICE_TABLE_ENTRYW, SERVICE_WIN32_OWN_PROCESS,
     };
@@ -57,6 +57,10 @@ mod windows {
 
     static STOP: AtomicBool = AtomicBool::new(false);
     static STATUS_HANDLE: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+    static SEEN_CLIENT: AtomicBool = AtomicBool::new(false);
+    static LAST_CLIENT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    // 托盘还在时大约每秒会查一次温度；留一点余量，避免偶发采样间隔把服务停掉。
+    const IDLE_STOP_MS: u64 = 10_000;
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum ServiceState {
@@ -92,6 +96,26 @@ mod windows {
 
     pub fn request_stop() -> bool {
         elevate("--stop-sensor-service")
+    }
+
+    /// 开关仍开着时，随 CoolRS 启动把服务拉起来。普通权限依赖安装时授予的启动权限。
+    pub fn follow_app_start() {
+        if start_type() != Some(SERVICE_AUTO_START) {
+            return;
+        }
+        if status() == ServiceState::Running {
+            return;
+        }
+        let _ = start_named_service(SERVICE_NAME);
+        let _ = start_named_service("PawnIO");
+    }
+
+    /// 托盘退出时停掉特权服务，保留安装和开机开关状态。
+    pub fn follow_app_stop() {
+        if status() != ServiceState::Running {
+            return;
+        }
+        stop_service(SERVICE_NAME);
     }
 
     pub fn read_cpu_temp() -> Option<f32> {
@@ -172,6 +196,7 @@ mod windows {
         protect_path(&dir)?;
         protect_path(&dest)?;
         register_service(&dest)?;
+        grant_interactive_control()?;
         start_named_service(SERVICE_NAME)?;
         match ensure_pawnio() {
             Ok(()) => Ok("特权服务已启动。普通权限下的 CoolRS 现在可以读取 CPU 温度。".into()),
@@ -298,11 +323,10 @@ mod windows {
                 CloseServiceHandle(existing);
                 CloseServiceHandle(manager);
             }
-            return if updated {
-                Ok(())
-            } else {
-                Err("无法更新特权服务。".into())
-            };
+            if !updated {
+                return Err("无法更新特权服务。".into());
+            }
+            return grant_interactive_control();
         }
         let created = unsafe {
             CreateServiceW(
@@ -326,7 +350,7 @@ mod windows {
             return Err("无法注册特权服务。".into());
         }
         unsafe { CloseServiceHandle(created) };
-        Ok(())
+        grant_interactive_control()
     }
 
     unsafe extern "system" fn service_main(_argc: u32, _argv: *mut windows_sys::core::PWSTR) {
@@ -338,9 +362,12 @@ mod windows {
         STATUS_HANDLE.store(handle, Ordering::SeqCst);
         set_status(SERVICE_START_PENDING, 0);
         STOP.store(false, Ordering::SeqCst);
+        SEEN_CLIENT.store(false, Ordering::SeqCst);
+        LAST_CLIENT_MS.store(0, Ordering::SeqCst);
         let cache = Arc::new(Mutex::new(None));
         let sampler_cache = Arc::clone(&cache);
         thread::spawn(move || sample_loop(sampler_cache));
+        thread::spawn(idle_watch);
         set_status(SERVICE_RUNNING, SERVICE_ACCEPT_STOP);
         pipe_loop(cache);
         set_status(SERVICE_STOPPED, 0);
@@ -389,6 +416,7 @@ mod windows {
             let connected = unsafe { ConnectNamedPipe(pipe, std::ptr::null_mut()) } != 0
                 || std::io::Error::last_os_error().raw_os_error() == Some(535);
             if connected && !STOP.load(Ordering::SeqCst) {
+                note_client();
                 let reply = match cache.lock().ok().and_then(|slot| *slot) {
                     Some(temp) => format!("OK {temp:.1}\n"),
                     None => "NA\n".into(),
@@ -623,6 +651,78 @@ mod windows {
             info.dwFileVersionMS as u16,
             (info.dwFileVersionLS >> 16) as u16,
         ))
+    }
+
+    fn start_type() -> Option<u32> {
+        let service = open_service(SERVICE_QUERY_CONFIG)?;
+        let mut needed = 0u32;
+        unsafe { QueryServiceConfigW(service, std::ptr::null_mut(), 0, &mut needed) };
+        if needed == 0 {
+            unsafe { CloseServiceHandle(service) };
+            return None;
+        }
+        let mut buf = vec![0u64; (needed as usize).div_ceil(8)];
+        let ok = unsafe {
+            QueryServiceConfigW(
+                service,
+                buf.as_mut_ptr().cast(),
+                (buf.len() * 8) as u32,
+                &mut needed,
+            )
+        } != 0;
+        let start = ok.then(|| unsafe {
+            (*(buf.as_ptr().cast::<QUERY_SERVICE_CONFIGW>())).dwStartType
+        });
+        unsafe { CloseServiceHandle(service) };
+        start
+    }
+
+    fn grant_interactive_control() -> Result<(), String> {
+        let service = open_service(READ_CONTROL | WRITE_DAC).ok_or("无法更新特权服务权限。")?;
+        // 保留系统默认 ACE，并允许当前登录用户启动/停止，这样托盘进出不必再弹管理员确认。
+        let descriptor = security_descriptor(
+            "D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWRPWPLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)",
+        )
+        .ok_or("无法生成特权服务权限。")?;
+        let ok = unsafe {
+            SetServiceObjectSecurity(service, DACL_SECURITY_INFORMATION, descriptor)
+        } != 0;
+        unsafe {
+            LocalFree(descriptor);
+            CloseServiceHandle(service);
+        }
+        if ok {
+            Ok(())
+        } else {
+            Err("无法更新特权服务权限。".into())
+        }
+    }
+
+    fn now_ms() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0)
+    }
+
+    fn note_client() {
+        SEEN_CLIENT.store(true, Ordering::SeqCst);
+        LAST_CLIENT_MS.store(now_ms(), Ordering::SeqCst);
+    }
+
+    fn idle_watch() {
+        while !STOP.load(Ordering::SeqCst) {
+            if SEEN_CLIENT.load(Ordering::SeqCst) {
+                let last = LAST_CLIENT_MS.load(Ordering::SeqCst);
+                if now_ms().saturating_sub(last) >= IDLE_STOP_MS {
+                    STOP.store(true, Ordering::SeqCst);
+                    set_status(SERVICE_STOP_PENDING, 0);
+                    wake_pipe();
+                    break;
+                }
+            }
+            thread::sleep(Duration::from_millis(500));
+        }
     }
 
     fn start_named_service(name: &str) -> Result<(), String> {
@@ -916,8 +1016,8 @@ mod windows {
 
 #[cfg(windows)]
 pub use windows::{
-    install, pawnio_ready, read_cpu_temp, request_install, request_stop, run_service, status, stop,
-    ServiceState,
+    follow_app_start, follow_app_stop, install, pawnio_ready, read_cpu_temp, request_install,
+    request_stop, run_service, status, stop, ServiceState,
 };
 
 #[cfg(not(windows))]
@@ -952,6 +1052,12 @@ pub fn request_install() -> bool {
 pub fn request_stop() -> bool {
     false
 }
+
+#[cfg(not(windows))]
+pub fn follow_app_start() {}
+
+#[cfg(not(windows))]
+pub fn follow_app_stop() {}
 
 #[cfg(not(windows))]
 pub fn run_service() {}
