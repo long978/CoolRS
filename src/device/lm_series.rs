@@ -25,7 +25,7 @@ pub enum ImageTransition {
     Fade,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum TransitionInterval {
     Sec3,
     Sec5,
@@ -92,9 +92,12 @@ pub struct LmDeviceState {
     pub gifs: Vec<String>,
     /// 视频路径
     pub videos: Vec<String>,
-    /// UI 当前预览/选中的媒体；daemon 优先只播这一项
+    /// UI 当前预览/选中的媒体。GIF / 视频锁定该项；静图在平移/淡入时仍参与图片轮播。
     #[serde(default)]
     pub focus_path: Option<String>,
+    /// 静图轮播墙钟起点（unix 毫秒）。点选图片、改动画或间隔时重写，供预览和冷头屏对齐。
+    #[serde(default)]
+    pub slideshow_epoch_ms: u64,
     /// 亮度 10–100（协议）
     #[serde(default = "default_brightness")]
     pub brightness: u16,
@@ -155,6 +158,7 @@ impl Default for LmDeviceState {
             gifs: Vec::new(),
             videos: Vec::new(),
             focus_path: None,
+            slideshow_epoch_ms: 0,
             brightness: 70,
             zen_mode: false,
             main_data: DigitalSlot::CpuTemp,
@@ -168,6 +172,18 @@ impl Default for LmDeviceState {
 impl LmDeviceState {
     pub fn push_config(&self) {
         self.save();
+    }
+
+    pub fn unix_ms() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0)
+    }
+
+    /// 从当前选中静图重新开始轮播，并让预览与设备用同一起点。
+    pub fn restart_slideshow(&mut self) {
+        self.slideshow_epoch_ms = Self::unix_ms().max(1);
     }
 
     pub fn migrate_legacy_media_paths(&mut self) -> bool {

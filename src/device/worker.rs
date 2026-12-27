@@ -1,7 +1,7 @@
 //! 后台设备线程：数字模式 / 多媒体模式推帧。
 
 use super::media::{
-    build_playlist, playlist_signature, playlist_start_index, MediaPlayer,
+    build_playlist, collect_still_playlist, playlist_signature, MediaPlayer,
 };
 use super::protocol::FRAME_BYTES;
 use super::render::{render_digital, Framebuffer};
@@ -184,6 +184,8 @@ fn worker_loop(
                     &cfg.videos,
                     focus,
                     cfg.transition,
+                    cfg.interval,
+                    cfg.slideshow_epoch_ms,
                 );
                 if sig != player.signature() {
                     let frames = build_playlist(
@@ -193,9 +195,23 @@ fn worker_loop(
                         focus,
                         cfg.transition,
                     );
-                    let start =
-                        playlist_start_index(&cfg.images, focus, cfg.transition);
-                    player.sync_playlist(frames, sig, start, cfg.interval);
+                    let start = if focus.is_some_and(|f| {
+                        cfg.gifs.iter().any(|p| p == f) || cfg.videos.iter().any(|p| p == f)
+                    }) {
+                        0
+                    } else {
+                        let (_, paths) = collect_still_playlist(&cfg.images);
+                        focus
+                            .and_then(|f| paths.iter().position(|p| p == f))
+                            .unwrap_or(0)
+                    };
+                    player.sync_playlist(
+                        frames,
+                        sig,
+                        start,
+                        cfg.interval,
+                        cfg.slideshow_epoch_ms,
+                    );
                     media_note = None;
                     have_last_sent = false;
                 }

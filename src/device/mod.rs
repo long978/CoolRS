@@ -18,8 +18,9 @@ pub use crop::{
     bake_gif, bake_still, load_editor_rgba, preview_crop_rgba, VideoEdit, NormRect,
 };
 pub use media::{
-    build_playlist, is_gif, is_video, load_still, playlist_signature, playlist_start_index,
-    gif_frame_index_at, gif_next_boundary, load_gif_first, push_gif_cache, spawn_gif_thumb_rgba,
+    collect_still_playlist, is_gif, is_video, load_still, playlist_signature,
+    gif_frame_index_at, gif_next_boundary, load_gif_first, push_gif_cache,
+    spawn_gif_thumb_rgba,
     GifEvent, GifStream, MediaPlayer, Rgb565Frame,
 };
 pub use video::{

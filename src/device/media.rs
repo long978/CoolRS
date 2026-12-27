@@ -347,7 +347,8 @@ fn append_video(list: &mut Vec<PlaylistEntry>, p: &str) {
 
 /// 从状态构建播放列表。
 /// - GIF / 视频：有 focus 时只播该项（与预览同步）
-/// - 静图：`Single` 且有 focus 时只播该图；`Slide`/`Fade` 始终播全部静图以启用切换动画
+/// - 静图：`Single` 且有 focus 时只播该图；`Slide`/`Fade` 只在静图之间切换
+/// - 没有静图时，才把未选中的 GIF / 视频排进列表
 pub fn build_playlist(
     image_paths: &[String],
     gif_paths: &[String],
@@ -372,9 +373,11 @@ pub fn build_playlist(
         }
     }
 
-    for p in image_paths {
-        append_image(&mut list, p);
+    // 图片切换只走静图，避免平移/淡入切到 GIF 或视频。
+    if !image_paths.is_empty() {
+        return collect_still_playlist(image_paths).0;
     }
+
     for p in gif_paths {
         append_gif(&mut list, p);
     }
@@ -384,18 +387,80 @@ pub fn build_playlist(
     list
 }
 
-/// 播放起点：平移/淡入时从选中的静图开始。
-pub fn playlist_start_index(
-    image_paths: &[String],
-    focus: Option<&str>,
-    transition: ImageTransition,
-) -> usize {
-    if transition == ImageTransition::Single {
-        return 0;
+/// 只加载能打开的静图，并保留对应路径，供轮播高亮对齐。
+pub fn collect_still_playlist(image_paths: &[String]) -> (Vec<PlaylistEntry>, Vec<String>) {
+    let mut list = Vec::new();
+    let mut kept = Vec::new();
+    for p in image_paths {
+        if let Ok(f) = load_still(Path::new(p)) {
+            list.push(PlaylistEntry::Ram(f));
+            kept.push(p.clone());
+        }
     }
-    focus
-        .and_then(|f| image_paths.iter().position(|p| p == f))
-        .unwrap_or(0)
+    (list, kept)
+}
+
+/// 静图轮播的一拍：停留或切到下一张。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SlideshowSlot {
+    pub from: usize,
+    pub to: usize,
+    /// `None` 表示停在 `from`；`Some(t)` 表示切向 `to`，t 在 0..=1。
+    pub transition_t: Option<f32>,
+}
+
+pub const SLIDESHOW_TRANSITION_MS: u64 = 450;
+
+pub fn unix_ms() -> u64 {
+    crate::device::LmDeviceState::unix_ms()
+}
+
+/// 按墙钟计算当前静图轮播位置，预览和 daemon 共用。
+pub fn slideshow_slot(
+    epoch_ms: u64,
+    now_ms: u64,
+    start: usize,
+    count: usize,
+    interval: TransitionInterval,
+) -> SlideshowSlot {
+    if count == 0 {
+        return SlideshowSlot {
+            from: 0,
+            to: 0,
+            transition_t: None,
+        };
+    }
+    let start = start % count;
+    if count == 1 || epoch_ms == 0 {
+        return SlideshowSlot {
+            from: start,
+            to: start,
+            transition_t: None,
+        };
+    }
+    let hold_ms = (interval.seconds() as u64).max(1) * 1000;
+    let period = hold_ms + SLIDESHOW_TRANSITION_MS;
+    let elapsed = now_ms.saturating_sub(epoch_ms);
+    let cycle = period.saturating_mul(count as u64).max(1);
+    let t = elapsed % cycle;
+    let slot = (t / period) as usize;
+    let within = t % period;
+    let from = (start + slot) % count;
+    if within < hold_ms {
+        SlideshowSlot {
+            from,
+            to: from,
+            transition_t: None,
+        }
+    } else {
+        let to = (from + 1) % count;
+        let prog = (within - hold_ms) as f32 / SLIDESHOW_TRANSITION_MS as f32;
+        SlideshowSlot {
+            from,
+            to,
+            transition_t: Some(prog.clamp(0.0, 1.0)),
+        }
+    }
 }
 
 /// 多媒体播放器状态机（daemon worker 用）。
@@ -427,6 +492,9 @@ pub struct MediaPlayer {
     gif_decoded: Duration,
     gif_done: bool,
     gif_epoch: Instant,
+    /// 静图轮播墙钟起点；0 表示沿用进程内 Instant
+    slideshow_epoch_ms: u64,
+    slideshow_start: usize,
 }
 
 enum PlayPhase {
@@ -460,6 +528,16 @@ impl MediaPlayer {
             gif_decoded: Duration::ZERO,
             gif_done: false,
             gif_epoch: Instant::now(),
+            slideshow_epoch_ms: 0,
+            slideshow_start: 0,
+        }
+    }
+
+    /// 轮播时选中框跟到正在切入的那张图。
+    pub fn highlight_index(&self) -> usize {
+        match self.phase {
+            PlayPhase::Transition { to, .. } => to,
+            PlayPhase::Hold => self.index,
         }
     }
 
@@ -562,6 +640,7 @@ impl MediaPlayer {
         signature: u64,
         start: usize,
         interval: TransitionInterval,
+        epoch_ms: u64,
     ) {
         if signature != self.signature {
             let n = frames.len();
@@ -570,6 +649,8 @@ impl MediaPlayer {
             self.phase = PlayPhase::Hold;
             self.phase_started = Instant::now();
             self.signature = signature;
+            self.slideshow_epoch_ms = epoch_ms;
+            self.slideshow_start = if n == 0 { 0 } else { start.min(n - 1) };
             self.stream = None;
             self.stream_shown = 0;
             self.video_error = None;
@@ -577,6 +658,40 @@ impl MediaPlayer {
             self.reset_gif();
             self.gif_epoch = Instant::now();
             self.rebuild_timeline(interval);
+        }
+    }
+
+    fn still_slideshow_ready(&self, transition: ImageTransition) -> bool {
+        self.slideshow_epoch_ms != 0
+            && self.playlist.len() > 1
+            && transition != ImageTransition::Single
+            && self
+                .playlist
+                .iter()
+                .all(|e| matches!(e, PlaylistEntry::Ram(f) if f.delay.is_none()))
+    }
+
+    fn apply_slideshow_clock(&mut self, interval: TransitionInterval) -> Option<f32> {
+        let slot = slideshow_slot(
+            self.slideshow_epoch_ms,
+            unix_ms(),
+            self.slideshow_start,
+            self.playlist.len(),
+            interval,
+        );
+        self.index = slot.from;
+        match slot.transition_t {
+            Some(t) => {
+                self.phase = PlayPhase::Transition {
+                    from: slot.from,
+                    to: slot.to,
+                };
+                Some(t)
+            }
+            None => {
+                self.phase = PlayPhase::Hold;
+                None
+            }
         }
     }
 
@@ -829,44 +944,52 @@ impl MediaPlayer {
             return self.fill_entry(self.index, out);
         }
 
-        let has_delay = self.playlist[self.index].is_animated();
-        let may_advance = n > 1 && (has_delay || transition != ImageTransition::Single);
+        let clock_t = if self.still_slideshow_ready(transition) {
+            self.apply_slideshow_clock(interval)
+        } else {
+            let has_delay = self.playlist[self.index].is_animated();
+            let may_advance = n > 1 && (has_delay || transition != ImageTransition::Single);
 
-        match self.phase {
-            PlayPhase::Hold => {
-                if may_advance {
-                    let hold = self.playlist[self.index]
-                        .delay()
-                        .unwrap_or_else(|| Duration::from_secs(interval.seconds() as u64));
-                    if self.phase_started.elapsed() >= hold {
-                        let to = (self.index + 1) % n;
-                        if !has_delay && transition != ImageTransition::Single {
-                            self.phase = PlayPhase::Transition {
-                                from: self.index,
-                                to,
-                            };
-                            self.phase_started = Instant::now();
-                        } else {
-                            self.index = to;
-                            self.phase_started = Instant::now();
-                            self.stream = None;
+            match self.phase {
+                PlayPhase::Hold => {
+                    if may_advance {
+                        let hold = self.playlist[self.index]
+                            .delay()
+                            .unwrap_or_else(|| Duration::from_secs(interval.seconds() as u64));
+                        if self.phase_started.elapsed() >= hold {
+                            let to = (self.index + 1) % n;
+                            if !has_delay && transition != ImageTransition::Single {
+                                self.phase = PlayPhase::Transition {
+                                    from: self.index,
+                                    to,
+                                };
+                                self.phase_started = Instant::now();
+                            } else {
+                                self.index = to;
+                                self.phase_started = Instant::now();
+                                self.stream = None;
+                            }
                         }
                     }
                 }
-            }
-            PlayPhase::Transition { to, .. } => {
-                if self.phase_started.elapsed() >= Duration::from_millis(450) {
-                    self.index = to;
-                    self.phase = PlayPhase::Hold;
-                    self.phase_started = Instant::now();
+                PlayPhase::Transition { to, .. } => {
+                    if self.phase_started.elapsed() >= Duration::from_millis(SLIDESHOW_TRANSITION_MS)
+                    {
+                        self.index = to;
+                        self.phase = PlayPhase::Hold;
+                        self.phase_started = Instant::now();
+                    }
                 }
             }
-        }
+            None
+        };
 
         match self.phase {
             PlayPhase::Hold => self.fill_entry(self.index, out),
             PlayPhase::Transition { from, to } => {
-                let t = (self.phase_started.elapsed().as_secs_f32() / 0.45).clamp(0.0, 1.0);
+                let t = clock_t.unwrap_or_else(|| {
+                    (self.phase_started.elapsed().as_secs_f32() / 0.45).clamp(0.0, 1.0)
+                });
                 let mut a = std::mem::take(&mut self.scratch_a);
                 let mut b = std::mem::take(&mut self.scratch_b);
                 let ok = self.fill_entry(from, &mut a) && self.fill_entry(to, &mut b);
@@ -937,6 +1060,8 @@ pub fn playlist_signature(
     videos: &[String],
     focus: Option<&str>,
     transition: ImageTransition,
+    interval: TransitionInterval,
+    epoch_ms: u64,
 ) -> u64 {
     use std::collections::hash_map::DefaultHasher;
     use std::hash::{Hash, Hasher};
@@ -946,5 +1071,96 @@ pub fn playlist_signature(
     videos.hash(&mut h);
     focus.hash(&mut h);
     transition.hash(&mut h);
+    interval.hash(&mut h);
+    epoch_ms.hash(&mut h);
     h.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::{ImageBuffer, Rgba};
+    use std::fs;
+
+    fn temp_media(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join("coolrs-playlist-test");
+        let _ = fs::create_dir_all(&dir);
+        dir.join(name)
+    }
+
+    fn write_png(path: &Path) {
+        let img: ImageBuffer<Rgba<u8>, Vec<u8>> =
+            ImageBuffer::from_pixel(4, 4, Rgba([255, 0, 0, 255]));
+        img.save(path).unwrap();
+    }
+
+    fn write_empty(path: &Path) {
+        fs::write(path, b"x").unwrap();
+    }
+
+    fn kinds(list: &[PlaylistEntry]) -> Vec<&'static str> {
+        list.iter()
+            .map(|e| match e {
+                PlaylistEntry::Ram(_) => "image",
+                PlaylistEntry::GifFile { .. } => "gif",
+                PlaylistEntry::VideoFile { .. } | PlaylistEntry::DcVid { .. } => "video",
+            })
+            .collect()
+    }
+
+    #[test]
+    fn image_focus_slideshow_stays_on_stills() {
+        let a = temp_media("a.png");
+        let b = temp_media("b.png");
+        let gif = temp_media("c.gif");
+        let video = temp_media("d.mp4");
+        write_png(&a);
+        write_png(&b);
+        write_empty(&gif);
+        write_empty(&video);
+
+        let images = vec![a.to_string_lossy().into_owned(), b.to_string_lossy().into_owned()];
+        let gifs = vec![gif.to_string_lossy().into_owned()];
+        let videos = vec![video.to_string_lossy().into_owned()];
+
+        let list = build_playlist(
+            &images,
+            &gifs,
+            &videos,
+            Some(&images[0]),
+            ImageTransition::Slide,
+        );
+        assert_eq!(kinds(&list), vec!["image", "image"]);
+
+        let gif_only = build_playlist(
+            &images,
+            &gifs,
+            &videos,
+            Some(&gifs[0]),
+            ImageTransition::Slide,
+        );
+        assert_eq!(kinds(&gif_only), vec!["gif"]);
+    }
+
+    #[test]
+    fn slideshow_slot_advances_and_highlights_next() {
+        let epoch = 1_000_000;
+        let hold = slideshow_slot(epoch, epoch + 100, 1, 3, TransitionInterval::Sec3);
+        assert_eq!(hold.from, 1);
+        assert!(hold.transition_t.is_none());
+
+        let fading = slideshow_slot(epoch, epoch + 3_000 + 10, 1, 3, TransitionInterval::Sec3);
+        assert_eq!(fading.from, 1);
+        assert_eq!(fading.to, 2);
+        assert!(fading.transition_t.is_some());
+
+        let next = slideshow_slot(
+            epoch,
+            epoch + 3_000 + SLIDESHOW_TRANSITION_MS + 10,
+            1,
+            3,
+            TransitionInterval::Sec3,
+        );
+        assert_eq!(next.from, 2);
+    }
 }

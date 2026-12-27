@@ -1,6 +1,6 @@
 use crate::device::{
-    build_playlist, is_dcvid, is_gif, is_video, load_still, playlist_signature,
-    playlist_start_index, gif_frame_index_at, gif_next_boundary, load_gif_first, push_gif_cache,
+    collect_still_playlist, is_dcvid, is_gif, is_video, load_still, playlist_signature,
+    gif_frame_index_at, gif_next_boundary, load_gif_first, push_gif_cache,
     spawn_gif_thumb_rgba, spawn_preview_rgba, DcVidClip, DeviceStatus, DigitalPreset, DigitalSlot,
     GifEvent, GifStream, ImageTransition, LmDeviceState, LmMode, MediaPlayer, Rgb565Frame,
     TransitionInterval, VideoStream,
@@ -55,6 +55,8 @@ pub struct DeviceUiExtras {
     image_player: Option<MediaPlayer>,
     image_player_sig: u64,
     image_out: Vec<u8>,
+    /// 与播放列表对齐的静图路径，轮播时用来移动选中框
+    slideshow_paths: Vec<String>,
     /// 上次写入预览纹理的像素，避免重复 tex.set 闪烁
     preview_pixels: Option<Vec<u8>>,
 }
@@ -72,6 +74,7 @@ impl Default for DeviceUiExtras {
             image_player: None,
             image_player_sig: 0,
             image_out: vec![0u8; 320 * 240 * 2],
+            slideshow_paths: Vec::new(),
             preview_pixels: None,
         }
     }
@@ -84,12 +87,21 @@ impl DeviceUiExtras {
         self.preview_anim = None;
         self.image_player = None;
         self.image_player_sig = 0;
+        self.slideshow_paths.clear();
         self.preview_pixels = None;
     }
 
     fn clear_image_slideshow(&mut self) {
         self.image_player = None;
         self.image_player_sig = 0;
+        self.slideshow_paths.clear();
+    }
+
+    fn slideshow_highlight_path(&self) -> Option<&str> {
+        let player = self.image_player.as_ref()?;
+        self.slideshow_paths
+            .get(player.highlight_index())
+            .map(String::as_str)
     }
 
     fn set_preview_rgba(&mut self, ctx: &egui::Context, rgba: &[u8], w: usize, h: usize) {
@@ -168,6 +180,9 @@ impl DeviceUiExtras {
             };
             self.set_preview_frame(ctx, &frame);
             self.preview_pixels = Some(self.image_out.clone());
+        }
+        if let Some(path) = self.slideshow_highlight_path() {
+            self.preview_path = Some(path.to_string());
         }
         ctx.request_repaint_after(Duration::from_millis(sleep));
     }
@@ -520,6 +535,7 @@ fn apply_crop_commit(
             extras.clear_preview();
             extras.preview_path = Some(s.clone());
             device.focus_path = Some(s);
+            device.restart_slideshow();
         }
         CropCommit::Gif(path) => {
             let s = path.to_string_lossy().to_string();
@@ -592,8 +608,12 @@ fn show_multimedia(ui: &mut Ui, device: &mut LmDeviceState, extras: &mut DeviceU
                         let mut remove: Option<usize> = None;
                         let mut preview: Option<String> = None;
                         let ctx = ui.ctx().clone();
+                        let showing = extras
+                            .slideshow_highlight_path()
+                            .map(str::to_string)
+                            .or_else(|| device.focus_path.clone());
                         for (i, path) in device.images.iter().enumerate() {
-                            let selected = device.focus_path.as_deref() == Some(path.as_str());
+                            let selected = showing.as_deref() == Some(path.as_str());
                             match media_thumb(ui, &ctx, path, &mut extras.textures, selected) {
                                 ThumbAction::Delete => remove = Some(i),
                                 ThumbAction::Preview => preview = Some(path.clone()),
@@ -608,6 +628,7 @@ fn show_multimedia(ui: &mut Ui, device: &mut LmDeviceState, extras: &mut DeviceU
                             if device.focus_path.as_deref() == Some(removed.as_str()) {
                                 device.focus_path = None;
                             }
+                            device.restart_slideshow();
                             device.push_config();
                             extras.clear_preview();
                         }
@@ -624,6 +645,13 @@ fn show_multimedia(ui: &mut Ui, device: &mut LmDeviceState, extras: &mut DeviceU
                     trans_changed |=
                         radio_row(ui, &mut device.transition, ImageTransition::Fade, "淡入/淡出");
                     if trans_changed {
+                        if device.transition == ImageTransition::Single {
+                            if let Some(path) = extras.slideshow_highlight_path() {
+                                device.focus_path = Some(path.to_string());
+                            }
+                        } else {
+                            device.restart_slideshow();
+                        }
                         device.push_config();
                     }
 
@@ -637,6 +665,7 @@ fn show_multimedia(ui: &mut Ui, device: &mut LmDeviceState, extras: &mut DeviceU
                     interval_changed |=
                         radio_row(ui, &mut device.interval, TransitionInterval::Sec7, "7 s");
                     if interval_changed {
+                        device.restart_slideshow();
                         device.push_config();
                     }
 
@@ -796,8 +825,16 @@ fn paint_preview_frame(ui: &mut Ui, extras: &DeviceUiExtras, has_videos: bool) {
 fn set_media_focus(device: &mut LmDeviceState, extras: &mut DeviceUiExtras, path: String) {
     extras.clear_preview();
     extras.preview_path = Some(path.clone());
-    if device.focus_path.as_deref() != Some(path.as_str()) {
+    let image_focus = device.images.iter().any(|p| p == &path);
+    let focus_changed = device.focus_path.as_deref() != Some(path.as_str());
+    if focus_changed {
         device.focus_path = Some(path);
+    }
+    if image_focus {
+        // 点选静图后从这一张重新轮播，预览和冷头屏一起对齐
+        device.restart_slideshow();
+        device.push_config();
+    } else if focus_changed {
         device.push_config();
     }
 }
@@ -808,7 +845,7 @@ fn wants_image_slideshow(device: &LmDeviceState) -> bool {
     }
     if let Some(focus) = device.focus_path.as_deref() {
         let p = Path::new(focus);
-        if is_gif(p) || is_video(p) {
+        if is_gif(p) || is_video(p) || is_dcvid(p) {
             return false;
         }
     }
@@ -875,40 +912,44 @@ fn pick_images(_device: &mut LmDeviceState, extras: &mut DeviceUiExtras, gif_onl
     extras.crop = CropModal::begin(jobs);
 }
 
-fn refresh_preview(ctx: &egui::Context, device: &LmDeviceState, extras: &mut DeviceUiExtras) {
+fn refresh_preview(ctx: &egui::Context, device: &mut LmDeviceState, extras: &mut DeviceUiExtras) {
     // 多张静图 + 平移/淡入：预览走与设备相同的切换状态机
     if wants_image_slideshow(device) {
-        // 签名只跟图集走；间隔和平移/淡入由播放状态机每帧读取。
+        if device.slideshow_epoch_ms == 0 {
+            device.restart_slideshow();
+            device.push_config();
+        }
         let sig = playlist_signature(
             &device.images,
             &[],
             &[],
-            None,
-            ImageTransition::Slide,
+            device.focus_path.as_deref(),
+            device.transition,
+            device.interval,
+            device.slideshow_epoch_ms,
         );
         if extras.image_player_sig != sig {
-            let frames = build_playlist(
-                &device.images,
-                &[],
-                &[],
-                None,
-                ImageTransition::Slide,
-            );
-            let start = playlist_start_index(
-                &device.images,
-                device.focus_path.as_deref(),
-                device.transition,
-            );
+            let (frames, paths) = collect_still_playlist(&device.images);
+            let start = device
+                .focus_path
+                .as_deref()
+                .and_then(|focus| paths.iter().position(|p| p == focus))
+                .unwrap_or(0);
             let mut player = MediaPlayer::new();
-            player.sync_playlist(frames, sig, start, device.interval);
+            player.sync_playlist(
+                frames,
+                sig,
+                start,
+                device.interval,
+                device.slideshow_epoch_ms,
+            );
             extras.image_player = Some(player);
             extras.image_player_sig = sig;
-            // 不 clear preview：保留上一帧直到 slideshow 产出新帧
+            extras.slideshow_paths = paths;
             extras.preview_anim = None;
-            extras.preview_path = device
-                .focus_path
-                .clone()
-                .filter(|p| device.images.iter().any(|i| i == p))
+            extras.preview_path = extras
+                .slideshow_highlight_path()
+                .map(str::to_string)
                 .or_else(|| device.images.first().cloned());
             extras.toast = None;
         }
